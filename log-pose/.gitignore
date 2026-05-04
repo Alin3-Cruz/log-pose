@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.local
+data/
+*.sqlite
+*.sqlite-journal
+coverage/
+cypress/videos/
+cypress/screenshots/
+performance/results.jtl
+performance/report/
+.DS_Store
+*.log

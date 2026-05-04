@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    name: Syntax check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Validar JSON e YAML
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"
+          npx --yes js-yaml src/docs/openapi.yaml > /dev/null
+      - name: Validar sintaxe JS
+        run: |
+          for f in $(find src cypress -name '*.js'); do
+            node --check "$f"
+          done
+
+  api-tests:
+    name: API tests (Cypress)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Instalar dependências
+        run: npm ci
+      - name: Subir servidor + rodar Cypress
+        uses: cypress-io/github-action@v6
+        with:
+          start: npm start
+          wait-on: 'http://localhost:3000/health'
+          wait-on-timeout: 60
+          browser: electron
+          headed: false
+        env:
+          JWT_SECRET: ci-secret-only-for-testing-do-not-use-in-prod
+      - name: Anexar screenshots em caso de falha
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cypress-screenshots
+          path: cypress/screenshots
+          if-no-files-found: ignore
+
+  smoke:
+    name: Smoke test (curl)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Instalar deps de produção
+        run: npm ci --omit=dev
+      - name: Subir servidor
+        run: |
+          node src/server.js &
+          echo "PID=$!" >> $GITHUB_ENV
+          for i in {1..30}; do
+            curl -sf http://localhost:3000/health && break
+            sleep 1
+          done
+        env:
+          JWT_SECRET: ci-secret-only-for-testing-do-not-use-in-prod
+      - name: Smoke
+        run: |
+          curl -sf http://localhost:3000/health
+          curl -sf -X POST http://localhost:3000/api/auth/register \
+            -H "Content-Type: application/json" \
+            -d '{"name":"CI","email":"ci@test.com","password":"Senha@123"}'
+          TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
+            -H "Content-Type: application/json" \
+            -d '{"email":"ci@test.com","password":"Senha@123"}' \
+            | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).token))")
+          curl -sf -X POST http://localhost:3000/api/episodes \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+            -d '{"anime":"Frieren","title":"E1","number":1,"status":"EM_ANDAMENTO"}'
+          curl -sf -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/episodes

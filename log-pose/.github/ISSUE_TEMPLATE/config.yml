@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentação técnica e de testes
+    url: ../../wiki
+    about: Antes de abrir uma issue, confira a wiki (plano técnico, casos de teste, charters).
